@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Aranypatkó Lovarda — v0.1</title>
+<title>Aranypatkó Lovarda — v0.1.1</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { height:100%; overflow:hidden; background:#1c2417;
@@ -111,6 +111,9 @@
     background:#2e2010; color:#ffe9bb; border:1px solid rgba(255,217,104,.5);
     font-size:15px; font-weight:600; }
   label.flabel { font-size:13px; font-weight:700; color:#e8d5a8; }
+  textarea { width:100%; height:74px; padding:9px; border-radius:10px; margin:6px 0 10px;
+    background:#2e2010; color:#ffe9bb; border:1px solid rgba(255,217,104,.5);
+    font-size:11px; font-family:monospace; resize:vertical; word-break:break-all; }
 
   /* ---------- toasts & modal ---------- */
   #toasts { position:absolute; left:12px; bottom:78px; z-index:1800; display:flex;
@@ -152,7 +155,7 @@
     <div id="world"></div>
 
     <div id="hud">
-      <div id="title">🐴 Aranypatkó Lovarda<small>LOVARDAMENEDZSER · v0.1</small></div>
+      <div id="title">🐴 Aranypatkó Lovarda<small>LOVARDAMENEDZSER · v0.1.1</small></div>
       <div class="chip" id="chipMoney">💰 –</div>
       <div class="chip" id="chipDay">📅 1. nap</div>
       <div class="chip" id="chipRep">⭐ –</div>
@@ -172,6 +175,7 @@
       <button class="tbtn" data-tab="market">🛒 Piac</button>
       <button class="tbtn" data-tab="breed">💞 Tenyésztés</button>
       <button class="tbtn" data-tab="build">🏗️ Fejlesztés</button>
+      <button class="tbtn" data-tab="save">💾 Mentés</button>
       <button class="tbtn primary" id="endDayBtn">🌙 Nap vége</button>
     </div>
 
@@ -271,16 +275,53 @@ function newGame() {
   S.horses.forEach(h => { h.tx = h.x; h.ty = h.y; });
   save();
 }
+const SAVE_KEY = "aranypatko-v1";
+const SLOT_KEY = "aranypatko-slots-v1";
+function storageOk() {
+  try {
+    localStorage.setItem("__teszt", "1");
+    localStorage.removeItem("__teszt");
+    return true;
+  } catch(e) { return false; }
+}
 function save() {
-  try { localStorage.setItem("aranypatko-v1", JSON.stringify({S, uid})); } catch(e){}
+  try {
+    S.savedAt = Date.now();
+    localStorage.setItem(SAVE_KEY, JSON.stringify({S, uid}));
+    return true;
+  } catch(e) { return false; }
+}
+const clone = o => JSON.parse(JSON.stringify(o));
+function getSlots() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SLOT_KEY));
+    if (Array.isArray(a)) return [a[0]||null, a[1]||null, a[2]||null];
+  } catch(e) {}
+  return [null, null, null];
+}
+function setSlots(a) {
+  try { localStorage.setItem(SLOT_KEY, JSON.stringify(a)); return true; }
+  catch(e) { return false; }
+}
+function exportCode() {
+  const json = JSON.stringify({S, uid});
+  return "ARANY1." + btoa(unescape(encodeURIComponent(json)));
+}
+function importCode(code) {
+  code = (code || "").trim().replace(/^ARANY1\./, "");
+  const d = JSON.parse(decodeURIComponent(escape(atob(code))));
+  if (!d.S || !Array.isArray(d.S.horses) || typeof d.S.money !== "number")
+    throw new Error("bad save");
+  return d;
 }
 function load() {
   try {
-    const raw = localStorage.getItem("aranypatko-v1");
+    const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return false;
     const d = JSON.parse(raw);
     if (!d.S || !Array.isArray(d.S.horses)) return false;
     S = d.S; uid = d.uid || 100;
+    S.tab = null;
     return true;
   } catch(e){ return false; }
 }
@@ -538,11 +579,51 @@ function panelBuild() {
   }
   return html;
 }
+function panelSave() {
+  const slots = getSlots();
+  const last = S.savedAt
+    ? new Date(S.savedAt).toLocaleString("hu-HU") : "még nem volt";
+  let html = `<p class="hint">💾 <b>Automatikus mentés aktív</b> — minden művelet után,
+    kilépéskor és 10 másodpercenként ment a játék ebbe a böngészőbe.
+    Utolsó mentés: <b>${last}</b>.<br>
+    A mentés ehhez a böngészőhöz és eszközhöz kötődik: másik telefonon vagy
+    böngészőben a mentéskóddal viheted át (lent). Privát/inkognitó módban és
+    a böngésző adatainak törlésekor a mentés elvész.
+    ${storageOk() ? "" : "<br><b>⚠️ Ez a böngésző most nem engedi a mentést!</b>"}</p>`;
+  html += slots.map((slot, i) => {
+    if (!slot) return `<div class="card"><h3 style="font-family:Georgia,serif;color:#ffe9bb">
+      ${i+1}. mentéshely — üres</h3>
+      <div class="actions"><button class="abtn green" data-act="saveSlot" data-id="${i}">
+      💾 Mentés ide</button></div></div>`;
+    const st = slot.S;
+    return `<div class="card"><h3 style="font-family:Georgia,serif;color:#ffe9bb">
+      ${i+1}. mentéshely</h3>
+      <div class="sub">${new Date(slot.savedAt).toLocaleString("hu-HU")} ·
+      ${st.day}. nap · ${ft(st.money)} · ${st.horses.length} ló ·
+      ${STABLES[st.stable].name}</div>
+      <div class="actions">
+        <button class="abtn green" data-act="loadSlot" data-id="${i}">📂 Betöltés</button>
+        <button class="abtn" data-act="saveSlot" data-id="${i}">💾 Felülírás</button>
+        <button class="abtn danger" data-act="deleteSlot" data-id="${i}">🗑️ Törlés</button>
+      </div></div>`;
+  }).join("");
+  html += `<div class="card"><h3 style="font-family:Georgia,serif;color:#ffe9bb">
+    Mentéskód átvitelhez</h3>
+    <div class="sub">Másold ki a kódot, és illeszd be egy másik eszközön vagy
+    böngészőben ugyanezen a felületen.</div>
+    <textarea id="saveCode" placeholder="Ide illeszd be a mentéskódot, vagy kattints a Mentéskód kérése gombra"></textarea>
+    <div class="actions">
+      <button class="abtn" data-act="exportSave">📋 Mentéskód kérése</button>
+      <button class="abtn green" data-act="importSave">📥 Betöltés kódból</button>
+    </div></div>`;
+  return html;
+}
 const PANELS = {
   horses: ["🐎 Lovaim", panelHorses],
   market: ["🛒 Lópiac", panelMarket],
   breed:  ["💞 Tenyésztés", panelBreed],
   build:  ["🏗️ Fejlesztés", panelBuild],
+  save:   ["💾 Mentés", panelSave],
 };
 function renderPanel() {
   if (!S.tab) return;
@@ -652,6 +733,47 @@ $("#panelBody").addEventListener("click", e => {
     if (!u || S.money < u.cost || S.upgrades[id]) return;
     S.money -= u.cost; S.upgrades[id] = true;
     toast(`✅ Megépült: <b>${u.name}</b>.`);
+  }
+  if (act === "saveSlot" || act === "loadSlot" || act === "deleteSlot") {
+    const i = Number(id), slots = getSlots();
+    const needsConfirm = act !== "saveSlot" || slots[i];
+    if (needsConfirm && btn.dataset.armed !== "1") {
+      btn.dataset.armed = "1";
+      btn.textContent = "Biztos? Kattints újra!";
+      setTimeout(renderPanel, 3000);
+      return;
+    }
+    if (act === "saveSlot") {
+      slots[i] = { savedAt: Date.now(), S: clone(S), uid };
+      if (setSlots(slots)) toast(`💾 Mentve a(z) ${i+1}. mentéshelyre.`);
+      else toast("⚠️ Nem sikerült menteni ebben a böngészőben.");
+    }
+    if (act === "loadSlot" && slots[i]) {
+      S = clone(slots[i].S); uid = slots[i].uid || 100; S.tab = "save";
+      toast(`📂 Betöltve a(z) ${i+1}. mentéshely: ${S.day}. nap.`);
+    }
+    if (act === "deleteSlot") {
+      slots[i] = null; setSlots(slots);
+      toast(`🗑️ A(z) ${i+1}. mentéshely törölve.`);
+    }
+  }
+  if (act === "exportSave") {
+    const ta = $("#saveCode");
+    ta.value = exportCode();
+    ta.select();
+    if (navigator.clipboard) navigator.clipboard.writeText(ta.value).catch(()=>{});
+    toast("📋 A mentéskód elkészült és a vágólapra került. Őrizd meg biztonságos helyen!");
+    return;
+  }
+  if (act === "importSave") {
+    try {
+      const d = importCode($("#saveCode").value);
+      S = d.S; uid = d.uid || 100; S.tab = "save";
+      toast(`📥 Mentés betöltve kódból: ${S.day}. nap, ${S.horses.length} ló.`);
+    } catch(e) {
+      toast("⚠️ Ez a mentéskód nem érvényes. Ellenőrizd, hogy teljesen másoltad-e ki.");
+      return;
+    }
   }
   refresh();
 });
@@ -773,9 +895,16 @@ function showIntro() {
       <li>🏗️ <b>Fejlesztés</b> — az istálló három szinten át modernizálható,
           mellé karám, ugrópálya és virágos udvar építhető.</li>
       <li>🌙 <b>Nap vége</b> — lovagoltatásból jön a bevétel, a takarmány viszi.</li>
+      <li>💾 <b>Mentés</b> — a játék automatikusan ment ebbe a böngészőbe,
+          plusz 3 kézi mentéshely és átvihető mentéskód is van.</li>
     </ul>
     <button class="bigbtn" onclick="closeModal()">☀️ Kezdődjön a munka!</button>`);
 }
+window.addEventListener("beforeunload", save);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") save();
+});
+setInterval(save, 10000);
 $("#bg").src = ASSETS.background;
 const hadSave = load();
 if (!hadSave) newGame();
